@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, ValidationError, Field
 
 
@@ -22,9 +24,30 @@ class QuestionResponse(QuestionBase):
 
 
 class AnswerBase(BaseModel):
+    """Базовая схема ответа (общие поля)"""
+
     text: str = Field(..., min_length=1, max_length=5000)
+
+
+class AnswerResponse(AnswerBase):
+    pass
 
 
 class QuestionWithAnswers(QuestionBase):
     id: int
     answers: list[AnswerBase]
+
+
+class QuestionShort(BaseModel):
+    """Короткая версия для списка"""
+
+    id: int
+    topic: str
+    text: str
+
+
+class QuestionFull(QuestionBase):
+
+    id: int
+    answers: list[AnswerResponse]
+    created_at: datetime

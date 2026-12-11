@@ -29,6 +29,10 @@ class AnswerBase(BaseModel):
     text: str = Field(..., min_length=1, max_length=5000)
 
 
+class AnswerCreate(AnswerBase):
+    pass
+
+
 class AnswerResponse(AnswerBase):
     pass
 
@@ -51,3 +55,8 @@ class QuestionFull(QuestionBase):
     id: int
     answers: list[AnswerResponse]
     created_at: datetime
+
+
+class EvaluationResponse(BaseModel):
+    answer_id: int
+    evaluation: dict

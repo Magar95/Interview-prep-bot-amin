@@ -1,9 +1,16 @@
 from datetime import datetime
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 
-from app.schemas import QuestionCreate, QuestionResponse, QuestionShort, QuestionFull
-    
+from app.schemas import (
+    QuestionCreate,
+    QuestionResponse,
+    QuestionShort,
+    QuestionFull,
+    EvaluationResponse,
+    AnswerCreate
+)
+from app.ai_client import evaluate_answer
 
 app = FastAPI(
     title="Interview Prep Bot",
@@ -13,15 +20,44 @@ app = FastAPI(
 
 # Имитация базы данных (пока без БД)
 questions = [
-    {"id": 1, "topic": "python", "text": "Что такое GIL?", "difficulty": 4, "answers": [], "created_at": f"{datetime.now()}"},
-    {"id": 2, "topic": "python", "text": "Чем list отличается от tuple?", "difficulty": 3, "answers": [], "created_at": f"{datetime.now()}"},
-    {"id": 3, "topic": "sql", "text": "Что такое индекс?", "difficulty": 2, "answers": [], "created_at": f"{datetime.now()}"},
-    {"id": 4, "topic": "fastapi", "text": "Что такое Dependency Injection?", "difficulty": 4, "answers": [], "created_at": f"{datetime.now()}"},
+    {
+        "id": 1,
+        "topic": "python",
+        "text": "Что такое GIL?",
+        "difficulty": 4,
+        "answers": [],
+        "created_at": f"{datetime.now()}",
+    },
+    {
+        "id": 2,
+        "topic": "python",
+        "text": "Чем list отличается от tuple?",
+        "difficulty": 3,
+        "answers": [],
+        "created_at": f"{datetime.now()}",
+    },
+    {
+        "id": 3,
+        "topic": "sql",
+        "text": "Что такое индекс?",
+        "difficulty": 2,
+        "answers": [],
+        "created_at": f"{datetime.now()}",
+    },
+    {
+        "id": 4,
+        "topic": "fastapi",
+        "text": "Что такое Dependency Injection?",
+        "difficulty": 4,
+        "answers": [],
+        "created_at": f"{datetime.now()}",
+    },
 ]
+answers = []
 
 
 @app.get("/questions/{question_id}", response_model=QuestionFull)
-def get_question(question_id: int) -> dict:
+async def get_question(question_id: int) -> dict:
     db = questions
     for q in db:
         if q["id"] == question_id:
@@ -30,7 +66,7 @@ def get_question(question_id: int) -> dict:
 
 
 @app.get("/questions", response_model=list[QuestionShort])
-def get_questions(topic: str | None = None, limit: int = 10) -> list[dict]:
+async def get_questions(topic: str | None = None, limit: int = 10) -> list[dict]:
     db = questions
     if topic:
         db = [q for q in db if q["topic"] == topic]
@@ -39,17 +75,46 @@ def get_questions(topic: str | None = None, limit: int = 10) -> list[dict]:
 
 
 @app.get("/questions/{question_id}/answers")
-def get_answers(question_id: int, limit: int = 5) -> dict:
+async def get_answers(question_id: int, limit: int = 5) -> dict:
     return {"questions_id": question_id, "limit": limit, "answers": []}
 
 
 @app.post("/questions", status_code=201, response_model=QuestionResponse)
-def create_question(question: QuestionCreate):
-    question_id = max(q['id'] for q in questions) + 1
-    new_question = {
-        'id': question_id,
-        'topic': question.topic,
-        'text': question.text
-    }
+async def create_question(question: QuestionCreate):
+    question_id = max(q["id"] for q in questions) + 1
+    new_question = {"id": question_id, "topic": question.topic, "text": question.text}
     questions.append(new_question)
     return new_question
+
+
+@app.delete("/questions/{question_id}", status_code=204)
+async def delete_question(question_id: int):
+    for q in questions:
+        if q["id"] == question_id:
+            questions.remove(q)
+    return True
+
+
+@app.post('/questions/{question_id}/evaluate', response_model=EvaluationResponse)
+async def evaluate_user_answer(question_id: int, answer: AnswerCreate):
+    """
+    Принимает ответ пользователя и передает его AI на оценку
+    """
+    question = next((q for q in questions if q['id'] == question_id), None)
+
+    if not question:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, 
+                            detail="Question not found")
+
+    evaluation = await evaluate_answer(question['text'], answer.text)
+
+    new_id = len(answers) + 1
+    answers.append({
+        "id": new_id,
+        "question_id": question_id,
+        "text": answer.text,
+        "created_at": datetime.now(),
+        "evaluation": evaluation
+    })
+
+    return {'answer_id': new_id, 'evaluation': evaluation}

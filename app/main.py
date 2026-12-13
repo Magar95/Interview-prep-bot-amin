@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, status, Depends
 
 from app.schemas import (
     QuestionCreate,
@@ -11,6 +11,7 @@ from app.schemas import (
     AnswerCreate
 )
 from app.ai_client import evaluate_answer
+from app.dependencies import get_ai_client, get_current_user
 
 app = FastAPI(
     title="Interview Prep Bot",
@@ -80,9 +81,18 @@ async def get_answers(question_id: int, limit: int = 5) -> dict:
 
 
 @app.post("/questions", status_code=201, response_model=QuestionResponse)
-async def create_question(question: QuestionCreate):
+async def create_question(
+        question: QuestionCreate,
+        current_user: dict = Depends(get_current_user),  # ← защита
+):
     question_id = max(q["id"] for q in questions) + 1
-    new_question = {"id": question_id, "topic": question.topic, "text": question.text}
+    new_question = {
+        "id": question_id, 
+        "topic": question.topic, 
+        "text": question.text, 
+        "difficulty": question.difficulty, 
+        "created_at": f"{datetime.now()}"
+        }
     questions.append(new_question)
     return new_question
 
@@ -96,7 +106,11 @@ async def delete_question(question_id: int):
 
 
 @app.post('/questions/{question_id}/evaluate', response_model=EvaluationResponse)
-async def evaluate_user_answer(question_id: int, answer: AnswerCreate):
+async def evaluate_user_answer(
+    question_id: int, 
+    answer: AnswerCreate,
+    ai_client=Depends(get_ai_client)
+):
     """
     Принимает ответ пользователя и передает его AI на оценку
     """
@@ -106,7 +120,7 @@ async def evaluate_user_answer(question_id: int, answer: AnswerCreate):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, 
                             detail="Question not found")
 
-    evaluation = await evaluate_answer(question['text'], answer.text)
+    evaluation = await ai_client(question['text'], answer.text)
 
     new_id = len(answers) + 1
     answers.append({
@@ -118,3 +132,11 @@ async def evaluate_user_answer(question_id: int, answer: AnswerCreate):
     })
 
     return {'answer_id': new_id, 'evaluation': evaluation}
+
+
+@app.get("/me")
+async def get_me(current_user: dict = Depends(get_current_user)):
+    """
+    Защищённая ручка: возвращает текущего пользователя.
+    """
+    return current_user
